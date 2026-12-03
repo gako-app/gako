@@ -33,7 +33,7 @@ import '@xterm/xterm/css/xterm.css';
 
 import { FNV_OFFSET, fnv1a } from './check';
 import { CombiningCap } from './combining';
-import { Notifications } from './app/agentstate';
+import { Notifications, ProgramStatus, type ProgramStatusState } from './app/agentstate';
 import { showMenu } from './app/menu';
 import { appShortcut, clipboardKey, platformOf } from './clipboardkeys';
 import type { CoreEvent, TermStats, Transport } from './transport';
@@ -97,10 +97,16 @@ export class TerminalTab {
   title = '';
   /** The last desktop notification the program sent (OSC 9, 99 or 777), and when. */
   notice: { text: string; at: number } | null = null;
-  /** The session the agent says it's on, for an agent that picks its own or can switch (Codex,
-   * Claude Code, Pi; see agents.rs in the core, which has them say so with OSC 6973). */
+  /** The status the program reported via OSC 7501, if it speaks it (Antigravity). */
+  status: ProgramStatusState | null = null;
+  /** When the program last reported OSC 7501 `state=done`, even if `idle` followed right after. */
+  statusDoneAt = 0;
+  /** The session the agent says it's on, for an agent that picks its own or can switch
+   * (Antigravity, Codex, Claude Code, Pi; see agents.rs in the core, which has them say so with
+   * OSC 6973). */
   sessionId: string | null = null;
   private notifications = new Notifications();
+  private programStatus = new ProgramStatus();
   exit: Exit | null = null;
   contextLosses = 0;
   private webgl: WebglAddon | null = null;
@@ -153,6 +159,15 @@ export class TerminalTab {
     this.term.parser.registerOscHandler(6973, (data) => {
       const id = /^session=([\w-]{1,100})$/.exec(data)?.[1];
       if (id) this.sessionId = id;
+      return true;
+    });
+    this.term.parser.registerOscHandler(7501, (data) => {
+      const action = this.programStatus.handle(data);
+      if (action && 'reply' in action) this.t.sendBytes(this.id, encoder.encode(action.reply));
+      else if (action) {
+        this.status = action.status;
+        if (action.status?.state === 'done') this.statusDoneAt = action.status.at;
+      }
       return true;
     });
     this.copyOnSelect = !!opts.copyOnSelect;

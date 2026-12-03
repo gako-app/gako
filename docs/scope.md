@@ -23,7 +23,7 @@ its own commit box, and its maintainers have declined to hide repositories witho
   one group. See [git.md](git.md).
 - **Shows changes** as read-only diffs, with the history of each repository, folder and file,
   commit details, and any version of a file, whole or against the working tree.
-- **Runs agents in terminals:** Claude Code, Codex, OpenCode, Pi or any other program, in the base
+- **Runs agents in terminals:** Antigravity, Claude Code, Codex, OpenCode, Pi or any other program, in the base
   folder or one of its repositories, and tells you which are working, which have finished and which
   are waiting for you. See [terminals.md](terminals.md).
 - **Browses and searches files:** a file tree, a read-only viewer that marks uncommitted changes,

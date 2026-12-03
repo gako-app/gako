@@ -131,6 +131,11 @@ impl Default for Settings {
             clean_worktrees: true,
             agents: vec![
                 Agent {
+                    name: "Antigravity".into(),
+                    command: vec!["agy".into()],
+                    ..Default::default()
+                },
+                Agent {
                     name: "Claude Code".into(),
                     command: vec!["claude".into()],
                     ..Default::default()

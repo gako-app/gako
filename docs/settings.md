@@ -82,7 +82,7 @@ The defaults suit 10–30 repositories, one or two levels deep. For a larger lay
 
 | Key | Default | What it does |
 |---|---|---|
-| `agents` | Claude Code, Codex, OpenCode, Pi | The programs offered when you start a terminal, besides your shell: a list of `{ "name": …, "command": [program, arguments…] }`. Each is offered only if its program is found. The list replaces the default one, so include the defaults you want to keep. An agent can also say how it resumes its conversations (below). |
+| `agents` | Antigravity, Claude Code, Codex, OpenCode, Pi | The programs offered when you start a terminal, besides your shell: a list of `{ "name": …, "command": [program, arguments…] }`. Each is offered only if its program is found. The list replaces the default one, so include the defaults you want to keep. An agent can also say how it resumes its conversations (below). |
 | `agentHooks` | `true` | Start Claude Code with Gako's hook, so the agent bar can tell when it's waiting for approval. See [terminals.md](terminals.md#how-gako-knows). |
 | `agentResume` | `true` | Reopen each agent on its conversation when Gako reopens its terminal, and when you restart it. See [terminals.md](terminals.md#resuming-agents). |
 | `terminalScrollback` | `10000` | Rows kept per terminal. Each row costs memory at the terminal's full width. |
@@ -95,10 +95,10 @@ The defaults suit 10–30 repositories, one or two levels deep. For a larger lay
 
 ### How an agent resumes
 
-Gako knows how Claude Code, Codex, OpenCode and Pi start and resume their conversations, by their
-program, whatever the rest of the command. For another agent, or to change what Gako does for one,
-an entry in `agents` takes two more keys, where `{id}` stands for the conversation's ID (a UUID
-Gako picks):
+Gako knows how Antigravity, Claude Code, Codex, OpenCode and Pi start and resume their
+conversations, by their program, whatever the rest of the command. For another agent, or to change
+what Gako does for one, an entry in `agents` takes two more keys, where `{id}` stands for the
+conversation's ID (a UUID Gako picks):
 
 - `session`: the arguments that start the agent on a conversation with that ID. If there's no
   `resume`, Gako passes them to resume it too, so they must create the conversation when it doesn't

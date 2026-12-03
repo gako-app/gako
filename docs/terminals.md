@@ -8,8 +8,8 @@ which agents are working, which have finished, and which are waiting for you.
 The **+** button in the agent bar picks a program and a folder:
 
 - **The program:** your shell, or one of the agents in the `agents` setting. By default those are
-  Claude Code (`claude`), Codex (`codex`), OpenCode (`opencode`) and Pi (`pi`), each offered only if
-  it's found on the `PATH`. Any program with a command line can be added; see
+  Antigravity (`agy`), Claude Code (`claude`), Codex (`codex`), OpenCode (`opencode`) and Pi (`pi`),
+  each offered only if it's found on the `PATH`. Any program with a command line can be added; see
   [settings.md](settings.md).
 - **The folder:** the base folder or one of its repositories. The base folder comes first and is
   chosen by default; the repositories follow, indented beneath it with a ↳ mark, so one named like
@@ -91,6 +91,11 @@ your last keystroke and then stopped, so the echo of your own typing doesn't cou
 Output alone is a poor signal: a blinking cursor or a redraw looks like work, and an agent waiting
 for approval looks like one that's finished. So Gako reads what the agents themselves send:
 
+- **Program status (OSC 7501).** A program that speaks the Program Status Protocol (whose support
+  query `7501;?` Gako answers) tells the terminal directly whether it's working, waiting for you
+  (blocked on a permission, question or sign-in, or stopped with an error, with its message), done
+  or idle. When a program sends OSC 7501, that decides its state instead of titles or output.
+  Antigravity uses this natively on macOS, Windows and Linux, with no hooks needed.
 - **Titles.** Several agents set the terminal's title to show their state. Once a program's title
   shows one of these markers, the title decides its state instead of its output:
 
@@ -144,25 +149,31 @@ comes back as a new one in its folder.
 
 | Agent | Starts with | Resumes with |
 |---|---|---|
+| Antigravity | (Antigravity picks the ID) | `--conversation <id>` |
 | Claude Code | `--session-id <id>` | `--resume <id>` |
 | Codex | (Codex picks the ID) | `codex resume <id>` |
 | OpenCode | `--session ses_<id>` | the same |
 | Pi | `--session-id <id>` | the same |
 
-Gako picks the ID, a UUID, and keeps it with the terminal. Codex picks its own, so Gako learns it:
-it starts Codex with a `notify` program of its own (`-c notify=…`), which Codex runs after every
-turn with the conversation's ID, and which runs your own `notify` program from Codex's
-`config.toml` in turn, if you have one. Switching conversation inside the agent (Claude Code's
-`/resume` or `/clear`, Pi's `/resume`, `/new`, `/fork` or `/clone`, or Codex's own) is followed
-too: Claude Code runs a SessionStart hook of Gako's whenever its conversation starts or changes,
-and Codex says which after every turn. Pi has no hooks, only extensions, so Gako starts it with a
+Gako picks the ID, a UUID, and keeps it with the terminal. Codex and Antigravity pick their own, so
+Gako learns them: it starts Codex with a `notify` program of its own (`-c notify=…`), which Codex
+runs after every turn with the conversation's ID, and which runs your own `notify` program from
+Codex's `config.toml` in turn, if you have one; and it starts Antigravity with a `title` command of
+its own for that session (`--settings`), which Antigravity runs whenever its session or state
+changes, and which runs your own `title` command from `~/.gemini/antigravity-cli/settings.json` in
+turn (or prints the conversation's title if you have none). Switching conversation inside the agent
+(Antigravity's `/resume` or `/new`, Claude Code's `/resume` or `/clear`, Pi's `/resume`, `/new`,
+`/fork` or `/clone`, or Codex's own) is followed too: Claude Code runs a SessionStart hook of Gako's
+whenever its conversation starts or changes, Codex says which after every turn, and Antigravity
+reports it through its `title` command. Pi has no hooks, only extensions, so Gako starts it with a
 small one of its own for that run (`-e`), which it keeps in your cache folder and doesn't install:
 it says which conversation Pi is on whenever it changes. A Pi conversation from another folder
 isn't followed, as Pi can't resume it by its ID in the terminal's folder; the terminal comes back
 on the one it was on before. OpenCode isn't followed: switching conversation inside it is lost,
-and it comes back on the one Gako started it on. On Windows, Gako can't learn the ID from Claude
-Code or Codex yet (the same limitation as [Claude Code's hook](#how-gako-knows)), so a Codex agent
-there comes back as a new conversation, and Claude Code on the one Gako started it on.
+and it comes back on the one Gako started it on. On Windows, Gako can't learn the ID from
+Antigravity, Claude Code or Codex yet (the same limitation as [Claude Code's hook](#how-gako-knows)),
+so an Antigravity or Codex agent there comes back as a new conversation, and Claude Code on the one
+Gako started it on.
 
 There's something to resume once you've typed in the agent's terminal; one you never typed in comes
 back on a new conversation. An agent that fails (ends with an error) within ten seconds of

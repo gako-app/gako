@@ -19,7 +19,7 @@ the way of your editor.
   their repository, even the ones agent tools make in folders of their own. Clean repositories
   wait in a group of their own. Fetch, pull, push, switch branch or revert a file without leaving
   the list.
-- **Agents in real terminals.** Start Claude Code, Codex, OpenCode, Pi or any other program in any
+- **Agents in real terminals.** Start Antigravity, Claude Code, Codex, OpenCode, Pi or any other program in any
   repository, or in a folder elsewhere for a side task. The agent bar shows which agents are
   working, which have finished while you were away, and which are waiting for your approval;
   agents and shells working on the same thing can be grouped, and when Gako starts again, each

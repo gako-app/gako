@@ -15,7 +15,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Notifications, readTitle, titleHasState, titleTopic } from '../src/app/agentstate.ts';
+import { Notifications, ProgramStatus, readTitle, titleHasState, titleTopic } from '../src/app/agentstate.ts';
 
 // Titles as recorded from the agents on 2026-10-06.
 test('Claude Code: quarter circles while working, a star otherwise', () => {
@@ -55,4 +55,33 @@ test('notifications: OSC 9, 777 and kitty 99, and the 99 query', () => {
   assert.equal(n.handle(99, 'i=1:d=0;Permission required'), null);
   assert.deepEqual(n.handle(99, 'i=1:p=body;Write ../x.txt'), { notice: 'Permission required: Write ../x.txt' });
   assert.deepEqual(n.handle(99, `i=2:e=1;${btoa('Done')}`), { notice: 'Done' });
+});
+
+test('program status (OSC 7501): query, states, base64 messages, sub-tasks and clear', () => {
+  const s = new ProgramStatus();
+  assert.deepEqual(s.handle('?', 1), {
+    reply: '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\',
+  });
+  // Real Antigravity sequence on startup before signing in.
+  assert.deepEqual(s.handle('state=blocked:kind=auth:app=antigravity:msg=U2lnbiBpbiByZXF1aXJlZA==', 2), {
+    status: { state: 'blocked', kind: 'auth', message: 'Sign in required', at: 2 },
+  });
+  assert.deepEqual(s.handle('state=working:app=antigravity', 3), {
+    status: { state: 'working', kind: '', message: '', at: 3 },
+  });
+  // A blocked sub-task takes precedence over a working main task, and clearing it restores working.
+  assert.deepEqual(s.handle(`state=blocked:id=sub/1:kind=permission:msg=${btoa('Run npm test')}`, 4), {
+    status: { state: 'blocked', kind: 'permission', message: 'Run npm test', at: 4 },
+  });
+  assert.deepEqual(s.handle('state=clear:id=sub', 5), {
+    status: { state: 'working', kind: '', message: '', at: 3 },
+  });
+  assert.deepEqual(s.handle('state=done', 6), {
+    status: { state: 'done', kind: '', message: '', at: 6 },
+  });
+  assert.deepEqual(s.handle('state=error:msg=not-valid-base64!!!', 7), {
+    status: { state: 'error', kind: '', message: '', at: 7 },
+  });
+  assert.equal(s.handle('state=unknown', 8), null);
+  assert.deepEqual(s.handle('state=clear', 9), { status: null });
 });

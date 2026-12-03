@@ -19,6 +19,7 @@
 //   Claude Code  "◐ Fix the tests" while working, "✳ Fix the tests" otherwise
 //   Codex        "⠦ Fix tests | repo" while working, "[ ! ] Action Required | Fix tests | repo"
 //                (blinking with "[ . ]") while it waits for approval, "Fix tests | repo" when idle
+//   Antigravity  reports its state over OSC 7501 (below), not its title
 //   OpenCode, Pi a fixed title: nothing to read
 
 /** What a title says: working, waiting for the user, or neither (no spinner). */
@@ -83,9 +84,7 @@ export class Notifications {
       return { reply: `\x1b]99;i=${id}:p=?;p=title,body:o=always,unfocused:u=0,1,2\x1b\\` };
     }
     let payload = data.slice(semi + 1);
-    if (meta.get('e') === '1') {
-      try { payload = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))); } catch { payload = ''; }
-    }
+    if (meta.get('e') === '1') payload = decodeBase64(payload);
     if (part !== 'title' && part !== 'body') return null;
     const parts = this.pending.get(id) ?? [];
     if (payload) parts.push(payload);
@@ -95,5 +94,92 @@ export class Notifications {
     }
     this.pending.delete(id);
     return parts.length ? { notice: parts.join(': ') } : null;
+  }
+}
+
+function decodeBase64(value: string): string {
+  try {
+    const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = normalized.length % 4 ? '='.repeat(4 - (normalized.length % 4)) : '';
+    return new TextDecoder().decode(Uint8Array.from(atob(normalized + pad), (c) => c.charCodeAt(0)));
+  } catch {
+    return '';
+  }
+}
+
+// Program Status Protocol (OSC 7501): a program queries support with `7501;?` and reports its
+// state (`idle`, `working`, `done`, `blocked`, `error`, or `clear`) with optional `kind`, `id` and
+// base64-encoded `msg`. Antigravity (`agy`) uses this natively.
+
+export type ProgramState = 'idle' | 'working' | 'done' | 'blocked' | 'error';
+
+export interface ProgramStatusState {
+  state: ProgramState;
+  kind: string;
+  message: string;
+  at: number;
+}
+
+export type StatusAction = { reply: string } | { status: ProgramStatusState | null } | null;
+
+const PROGRAM_PRIORITY: Record<ProgramState, number> = {
+  idle: 0,
+  done: 1,
+  working: 2,
+  error: 3,
+  blocked: 4,
+};
+
+/** Tracks a terminal's OSC 7501 status records (including keyed sub-tasks) and reports the most
+ * urgent active state. */
+export class ProgramStatus {
+  private records = new Map<string, ProgramStatusState>();
+
+  handle(data: string, now = performance.now()): StatusAction {
+    if (data === '?') {
+      return { reply: '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\' };
+    }
+    const fields = new Map<string, string>();
+    for (const part of data.split(':')) {
+      const i = part.indexOf('=');
+      if (i > 0) fields.set(part.slice(0, i), part.slice(i + 1));
+    }
+    const state = fields.get('state');
+    const id = fields.get('id') ?? '';
+    if (state === 'clear') {
+      if (!id) this.records.clear();
+      else {
+        const prefix = `${id}/`;
+        for (const key of this.records.keys()) {
+          if (key === id || key.startsWith(prefix)) this.records.delete(key);
+        }
+      }
+      return { status: this.current() };
+    }
+    if (!state || !(state in PROGRAM_PRIORITY)) return null;
+    const rawMsg = fields.get('msg');
+    const message = rawMsg
+      ? decodeBase64(rawMsg).replace(/[\x00-\x1f\x7f]/g, ' ').trim()
+      : '';
+    this.records.set(id, {
+      state: state as ProgramState,
+      kind: fields.get('kind') ?? '',
+      message,
+      at: now,
+    });
+    return { status: this.current() };
+  }
+
+  private current(): ProgramStatusState | null {
+    let best: ProgramStatusState | null = null;
+    for (const rec of this.records.values()) {
+      if (!best) {
+        best = rec;
+        continue;
+      }
+      const p = PROGRAM_PRIORITY[rec.state] - PROGRAM_PRIORITY[best.state];
+      if (p > 0 || (p === 0 && rec.at >= best.at)) best = rec;
+    }
+    return best;
   }
 }

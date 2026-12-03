@@ -22,8 +22,9 @@
 // its header.
 //
 // An agent that Gako knows how to resume (see agents.rs in the core) starts on a session with an ID
-// Gako picks, or tells Gako the one it picked (Codex); one that switches session inside the
-// terminal (Claude Code's or Pi's /resume) says so too, and is followed. Once the user has typed in it,
+// Gako picks, or tells Gako the one it picked (Antigravity, Codex); one that switches session
+// inside the terminal (Antigravity's, Claude Code's or Pi's /resume) says so too, and is followed.
+// Once the user has typed in it,
 // reopening its terminal (a session restored, or Restart) resumes that session; one that fails at
 // once, untouched, couldn't, and is started again on a new session.
 //
@@ -66,8 +67,8 @@ export interface Sessions {
   session: string[] | null;
   /** Resumes it; null: `session` does. */
   resume: string[] | null;
-  /** The program says which session it's on, and the terminal follows it: Codex, which picks its
-   * own ID, and Claude Code and Pi, which can switch session (/resume, /clear, /new). */
+  /** The program says which session it's on, and the terminal follows it: Antigravity and Codex,
+   * which pick their own IDs, and Claude Code and Pi, which can switch session (/resume, /clear, /new). */
   follows: boolean;
 }
 
@@ -128,6 +129,10 @@ interface Tab {
   shownTitle: string;
   /** When the last notification taken into account arrived. */
   noticeAt: number;
+  /** When the last OSC 7501 status update taken into account arrived. */
+  statusAt: number;
+  /** When the last OSC 7501 `done` taken into account arrived. */
+  statusDoneAt: number;
   /** The agent's session, if it's one Gako resumes and its ID is known. */
   session: SessionRef | null;
   /** Started by resuming its session, and when the program started. */
@@ -434,7 +439,7 @@ export class Terminals {
     const banner = h('div', { class: 'term-banner', hidden: true });
     term.el.append(banner);
     const tab: Tab = {
-      term, program, folder, banner, state: 'quiet', busySince: 0, unseen: false, titled: false, shownTitle: '', noticeAt: 0,
+      term, program, folder, banner, state: 'quiet', busySince: 0, unseen: false, titled: false, shownTitle: '', noticeAt: 0, statusAt: 0, statusDoneAt: 0,
       session: start.session, resumed: start.resumed, startedAt: performance.now(), group, home: null,
     };
     const roots = this.folders();
@@ -564,19 +569,26 @@ export class Terminals {
   private stateOf(tab: Tab, now: number): State {
     const exit = tab.term.exit;
     if (exit) return exit.code ? 'failed' : 'exited';
-    const title = tab.term.title;
-    if (titleHasState(title)) tab.titled = true;
+    const status = tab.term.status;
     let state: State;
-    if (tab.titled) {
-      const t = readTitle(title);
-      state = t === 'idle' ? 'quiet' : t;
+    if (status) {
+      if (status.state === 'working') state = 'working';
+      else if (status.state === 'blocked' || status.state === 'error') state = 'waiting';
+      else state = 'quiet';
     } else {
-      state = now - tab.term.lastOutputAt < WORKING_MS ? 'working' : 'quiet';
+      const title = tab.term.title;
+      if (titleHasState(title)) tab.titled = true;
+      if (tab.titled) {
+        const t = readTitle(title);
+        state = t === 'idle' ? 'quiet' : t;
+      } else {
+        state = now - tab.term.lastOutputAt < WORKING_MS ? 'working' : 'quiet';
+      }
     }
     // A notification since the user last typed (Claude Code's approval requests come this way, see
     // agents.rs in the core) means it's waiting for them, until they type.
     const notice = tab.term.notice;
-    if (state === 'quiet' && notice && notice.at > tab.term.lastInputAt) return 'waiting';
+    if (state === 'quiet' && notice && notice.at > tab.term.lastInputAt && (!status || notice.at > status.at)) return 'waiting';
     return state;
   }
 
@@ -594,7 +606,7 @@ export class Terminals {
       // it's on (after its first turn, or whenever it switches) is followed there.
       const learned = tab.term.sessionId;
       if (learned && tab.program.sessions?.follows && tab.session?.id !== learned) {
-        tab.session = { id: learned, used: true };
+        tab.session = { id: learned, used: tab.term.lastInputAt > 0 };
         this.onChange?.();
       }
       if (tab.session && !tab.session.used && tab.term.lastInputAt > 0) {
@@ -609,6 +621,16 @@ export class Terminals {
         if (!this.watching(tab)) tab.unseen = true;
         changed = true;
       }
+      const status = tab.term.status;
+      const newlyDone = tab.term.statusDoneAt > tab.statusDoneAt;
+      if (newlyDone) tab.statusDoneAt = tab.term.statusDoneAt;
+      if (status && status.at > tab.statusAt) {
+        tab.statusAt = status.at;
+        if ((status.state === 'blocked' || status.state === 'error' || newlyDone) && !this.watching(tab)) {
+          tab.unseen = true;
+        }
+        changed = true;
+      }
       if (tab.term.title !== tab.shownTitle) {
         tab.shownTitle = tab.term.title;
         changed = true;
@@ -616,7 +638,7 @@ export class Terminals {
       if (state === tab.state) continue;
       if (state === 'working') tab.busySince = tab.term.lastOutputAt;
       const worked = tab.term.lastOutputAt - Math.max(tab.busySince, tab.term.lastInputAt);
-      const finished = (tab.state === 'working' && state === 'quiet' && worked >= BUSY_MIN_MS) ||
+      const finished = (tab.state === 'working' && state === 'quiet' && (newlyDone || worked >= BUSY_MIN_MS)) ||
         state === 'waiting' || state === 'exited' || state === 'failed';
       if (finished && !this.watching(tab)) tab.unseen = true;
       tab.state = state;
@@ -627,9 +649,16 @@ export class Terminals {
 
   private stateText(tab: Tab): string {
     const code = tab.term.exit?.code;
-    // A notification sent since the user last typed says best what the agent wants.
-    const notice = tab.term.notice;
-    if (notice && notice.at > tab.term.lastInputAt && tab.state !== 'working' && !tab.term.exit) return notice.text;
+    if (!tab.term.exit) {
+      const status = tab.term.status;
+      if (status && (status.state === 'blocked' || status.state === 'error')) {
+        if (status.message) return status.message;
+        if (status.state === 'error') return 'error';
+      }
+      // A notification sent since the user last typed says best what the agent wants.
+      const notice = tab.term.notice;
+      if (notice && notice.at > tab.term.lastInputAt && tab.state !== 'working') return notice.text;
+    }
     switch (tab.state) {
       case 'working': return 'working';
       case 'waiting': return 'waiting for you';

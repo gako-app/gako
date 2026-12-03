@@ -302,7 +302,7 @@ export class SettingsView {
     } }, 'Add agent');
     return {
       el: h('div', {}, list, h('div', { class: 'setting-line' }, add), note,
-        h('div', { class: 'setting-help' }, '{id} stands for the session\'s ID. Left empty, Session and Resume do what Gako knows for Claude Code, Codex, OpenCode and Pi; other agents aren\'t resumed.')),
+        h('div', { class: 'setting-help' }, '{id} stands for the session\'s ID. Left empty, Session and Resume do what Gako knows for Antigravity, Claude Code, Codex, OpenCode and Pi; other agents aren\'t resumed.')),
       set: (v) => {
         rows = ((v as Agent[] | null) ?? []).map((a) => ({
           name: a.name,

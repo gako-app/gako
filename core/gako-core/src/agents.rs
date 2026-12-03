@@ -26,18 +26,22 @@
 //! it when the terminal reopens (the frontend does that; see docs/terminals.md). Claude Code, Pi
 //! and OpenCode take an ID to start with, and an agent in the settings can say how it does
 //! (`session`, `resume`). An agent can switch to another session inside the terminal (Claude
-//! Code's /resume and /clear, Pi's /resume and /new), and Codex picks its own ID, so for those
-//! three Gako follows the session the agent says it's on, handed to the terminal in a sequence of
-//! Gako's own (OSC 6973): Claude Code runs a SessionStart hook, `gako-core claude-session`,
-//! whenever a session starts or changes; Codex runs a `notify` program after every turn, with the
-//! thread's ID, and Gako passes one (`-c notify=…`), `gako-core codex-notify`, which then runs the
-//! user's own `notify` program, if their Codex settings name one; Pi has no hooks, only
-//! extensions, so Gako passes it one for that run (`-e`), pi-session.ts, which it writes out to the
-//! user's cache folder. OpenCode isn't followed: its TUI tells nobody which session it shows. The
-//! `agentResume` setting turns this off.
+//! Code's /resume and /clear, Pi's /resume and /new, Antigravity's /resume and /new), and Codex
+//! and Antigravity pick their own IDs, so for those four Gako follows the session the agent says
+//! it's on, handed to the terminal in a sequence of Gako's own (OSC 6973): Claude Code runs a
+//! SessionStart hook, `gako-core claude-session`, whenever a session starts or changes; Codex runs
+//! a `notify` program after every turn, with the thread's ID, and Gako passes one (`-c notify=…`),
+//! `gako-core codex-notify`, which then runs the user's own `notify` program, if their Codex
+//! settings name one; Antigravity runs a `title` command whenever its session or state updates,
+//! and Gako passes one (`--settings`), `gako-core agy-title`, which runs the user's own `title`
+//! command from `~/.gemini/antigravity-cli/settings.json` (or prints the conversation's title if
+//! they have none); Pi has no hooks, only extensions, so Gako passes it one for that run (`-e`),
+//! pi-session.ts, which it writes out to the user's cache folder. OpenCode isn't followed: its TUI
+//! tells nobody which session it shows. The `agentResume` setting turns this off.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use anyhow::Result;
 use serde::Serialize;
@@ -73,6 +77,7 @@ fn program_name(cmd: &[String]) -> Option<String> {
 /// What Gako knows of the sessions of the agent `cmd` runs, whatever the settings say.
 pub fn builtin(cmd: &[String]) -> Option<Sessions> {
     let (session, resume, follows) = match program_name(cmd)?.as_str() {
+        "agy" => (None, args(&["--conversation", "{id}"]), true),
         "claude" => (
             args(&["--session-id", "{id}"]),
             args(&["--resume", "{id}"]),
@@ -93,7 +98,7 @@ pub fn builtin(cmd: &[String]) -> Option<Sessions> {
 
 /// The programs Gako knows how to resume, by name, with what it knows (for the settings screen).
 pub fn known() -> Vec<(&'static str, Sessions)> {
-    ["claude", "codex", "opencode", "pi"]
+    ["agy", "claude", "codex", "opencode", "pi"]
         .into_iter()
         .filter_map(|name| Some((name, builtin(&[name.to_string()])?)))
         .collect()
@@ -124,10 +129,15 @@ pub fn sessions(agent: &Agent) -> Option<Sessions> {
         "--resume",
         "-r",
         "--continue",
+        "--conversation",
         "--fork-session",
         "resume",
         "fork",
     ];
+    // `-c` is `--continue` in Antigravity, whereas in Codex it's `--config`.
+    if program_name(&agent.command).as_deref() == Some("agy") {
+        flags.push("-c");
+    }
     for a in [&found.session, &found.resume].into_iter().flatten() {
         if let Some(first) = a.first() {
             flags.push(first);
@@ -141,10 +151,11 @@ pub fn sessions(agent: &Agent) -> Option<Sessions> {
 }
 
 /// The command to run for `cmd`: Claude Code with Gako's hooks, for approvals (`hooks`) and to
-/// follow its session (`resume`), Codex with its `notify` program and Pi with Gako's extension, to
-/// follow theirs.
+/// follow its session (`resume`), Codex with its `notify` program, Antigravity with its `title`
+/// command, and Pi with Gako's extension, to follow theirs.
 pub fn adjust(cmd: Vec<String>, hooks: bool, resume: bool) -> Vec<String> {
     match program_name(&cmd).as_deref() {
+        Some("agy") if resume => agy_title(cmd),
         Some("claude") if hooks || resume => claude_hooks(cmd, hooks, resume),
         Some("codex") if resume => codex_notify(cmd, codex_user_notify()),
         Some("pi") if resume => match pi_extension() {
@@ -217,6 +228,130 @@ fn claude_hooks(cmd: Vec<String>, notify: bool, session: bool) -> Vec<String> {
     let mut out = vec![program, "--settings".into(), settings.to_string()];
     out.extend(cmd.into_iter().skip(1));
     out
+}
+
+/// Antigravity with `gako-core agy-title` as its `title` command, passed for this session only via
+/// `--settings`. A command that brings its own `--settings` is left alone.
+fn agy_title(cmd: Vec<String>) -> Vec<String> {
+    if cmd
+        .iter()
+        .any(|a| a == "--settings" || a.starts_with("--settings="))
+    {
+        return cmd;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return cmd;
+    };
+    let settings = json!({
+        "title": {
+            "type": "command",
+            "command": format!("{} agy-title", quote(&exe)),
+            "enabled": true,
+        }
+    });
+    let mut out = vec![cmd[0].clone(), "--settings".into(), settings.to_string()];
+    out.extend(cmd.into_iter().skip(1));
+    out
+}
+
+#[derive(Debug, PartialEq)]
+enum AgyUserTitle {
+    None,
+    Disabled,
+    Command(String),
+}
+
+/// The `title` setting in the user's Antigravity CLI settings
+/// (`~/.gemini/antigravity-cli/settings.json`).
+fn agy_user_title() -> AgyUserTitle {
+    let Some(text) = dirs::home_dir().and_then(|h| {
+        std::fs::read_to_string(
+            h.join(".gemini")
+                .join("antigravity-cli")
+                .join("settings.json"),
+        )
+        .ok()
+    }) else {
+        return AgyUserTitle::None;
+    };
+    read_agy_title(&text)
+}
+
+fn read_agy_title(config: &str) -> AgyUserTitle {
+    let Ok(value) =
+        serde_json::from_str::<serde_json::Value>(config.trim_start_matches('\u{feff}'))
+    else {
+        return AgyUserTitle::None;
+    };
+    let Some(title) = value.get("title").and_then(|v| v.as_object()) else {
+        return AgyUserTitle::None;
+    };
+    if title.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+        return AgyUserTitle::Disabled;
+    }
+    match title
+        .get("command")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(cmd) => AgyUserTitle::Command(cmd.to_string()),
+        None => AgyUserTitle::None,
+    }
+}
+
+/// `gako-core agy-title`: run by Antigravity's `title` command with the session's JSON on stdin.
+/// Hands the conversation's ID to the terminal (OSC 6973, `session=<id>`), then runs the user's
+/// own `title` command if they configured one, or prints the conversation's title.
+pub fn agy_title_main() -> Result<()> {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input)?;
+    let event: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
+    if let Some(id) = agy_conversation(&event) {
+        write_tty(&format!("\x1b]6973;session={id}\x07"));
+    }
+    match agy_user_title() {
+        AgyUserTitle::Command(cmd) if std::env::var_os("GAKO_AGY_TITLE_RUNNING").is_none() => {
+            let mut proc = if cfg!(windows) {
+                let mut c = std::process::Command::new("cmd");
+                c.args(["/C", &cmd]);
+                c
+            } else {
+                let mut c = std::process::Command::new("sh");
+                c.args(["-c", &cmd]);
+                c
+            };
+            if let Ok(mut child) = proc
+                .env("GAKO_AGY_TITLE_RUNNING", "1")
+                .stdin(Stdio::piped())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(input.as_bytes());
+                }
+                let _ = child.wait();
+            }
+        }
+        AgyUserTitle::Disabled => {}
+        AgyUserTitle::None | AgyUserTitle::Command(_) => {
+            if let Some(title) = agy_conversation_title(&event) {
+                println!("{title}");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn agy_conversation(event: &serde_json::Value) -> Option<&str> {
+    event["conversation_id"]
+        .as_str()
+        .filter(|id| session_id(id))
+        .or_else(|| event["session_id"].as_str().filter(|id| session_id(id)))
+}
+
+fn agy_conversation_title(event: &serde_json::Value) -> Option<String> {
+    let cleaned = clean(event["conversation_title"].as_str()?);
+    (!cleaned.is_empty()).then_some(cleaned)
 }
 
 /// Codex with `gako-core codex-notify` as its `notify` program, passing it the user's own (`user`)
@@ -507,7 +642,72 @@ mod tests {
         assert!(pi.follows && pi.resume.is_none());
         assert!(!opencode.follows);
         assert_eq!(sessions(&agent(&["aider"])), None);
-        assert_eq!(known().len(), 4);
+        let agy = sessions(&agent(&["agy", "--model", "x"])).unwrap();
+        assert!(agy.follows && agy.session.is_none());
+        assert_eq!(agy.resume, Some(v(&["--conversation", "{id}"])));
+        assert_eq!(known().len(), 5);
+    }
+
+    #[test]
+    fn agy_gets_the_title_command_when_resuming() {
+        let cmd = adjust(v(&["agy", "--sandbox"]), true, true);
+        assert_eq!(cmd[0], "agy");
+        assert_eq!(cmd[1], "--settings");
+        let settings: serde_json::Value = serde_json::from_str(&cmd[2]).unwrap();
+        assert_eq!(settings["title"]["type"], "command");
+        assert_eq!(settings["title"]["enabled"], true);
+        let title_cmd = settings["title"]["command"].as_str().unwrap();
+        assert!(title_cmd.ends_with(" agy-title"), "{title_cmd}");
+        assert_eq!(&cmd[3..], &v(&["--sandbox"])[..]);
+        // Only with resume on, and left alone when --settings is already given.
+        assert_eq!(adjust(v(&["agy"]), true, false), v(&["agy"]));
+        assert_eq!(
+            adjust(v(&["agy", "--settings", "{}"]), true, true),
+            v(&["agy", "--settings", "{}"])
+        );
+        assert_eq!(
+            adjust(v(&["/usr/local/bin/agy"]), false, true)[1],
+            "--settings"
+        );
+    }
+
+    #[test]
+    fn the_users_agy_title_is_read_from_its_settings() {
+        assert_eq!(
+            read_agy_title(r#"{"title": {"type": "command", "command": "~/.gemini/title.sh"}}"#),
+            AgyUserTitle::Command("~/.gemini/title.sh".into())
+        );
+        assert_eq!(
+            read_agy_title("\u{feff}{\"title\": {\"command\": \"echo hi\", \"enabled\": false}}"),
+            AgyUserTitle::Disabled
+        );
+        assert_eq!(
+            read_agy_title(r#"{"notifications": true}"#),
+            AgyUserTitle::None
+        );
+        assert_eq!(read_agy_title("not json"), AgyUserTitle::None);
+    }
+
+    #[test]
+    fn agy_payload_extracts_conversation_and_title() {
+        let ev = json!({
+            "conversation_id": "12345678-abcd-ef01-2345-6789abcdef01",
+            "session_id": "",
+            "conversation_title": "Fix\tthe\ntests"
+        });
+        assert_eq!(
+            agy_conversation(&ev),
+            Some("12345678-abcd-ef01-2345-6789abcdef01")
+        );
+        assert_eq!(
+            agy_conversation_title(&ev),
+            Some("Fix the tests".to_string())
+        );
+        let fallback = json!({"conversation_id": "", "session_id": "abc-123"});
+        assert_eq!(agy_conversation(&fallback), Some("abc-123"));
+        assert_eq!(agy_conversation_title(&fallback), None);
+        let empty = json!({"conversation_id": "", "session_id": ""});
+        assert_eq!(agy_conversation(&empty), None);
     }
 
     #[test]
@@ -533,6 +733,13 @@ mod tests {
         assert_eq!(sessions(&agent(&["claude", "--continue"])), None);
         assert_eq!(sessions(&agent(&["claude", "--resume=abc"])), None);
         assert_eq!(sessions(&agent(&["codex", "resume", "--last"])), None);
+        // `-c` is `--config` for Codex, so it still resumes, whereas for Antigravity it's `--continue`.
+        assert!(sessions(&agent(&["codex", "-c", "model=o3"])).is_some());
+        assert_eq!(sessions(&agent(&["agy", "-c"])), None);
+        assert_eq!(sessions(&agent(&["agy", "--continue"])), None);
+        assert_eq!(sessions(&agent(&["agy", "--conversation", "abc"])), None);
+        assert_eq!(sessions(&agent(&["agy", "--resume=abc"])), None);
+        assert_eq!(sessions(&agent(&["agy", "-r", "abc"])), None);
         let mut own = agent(&["myagent", "--id", "x"]);
         own.session = Some(SessionSetting::Args(v(&["--id", "{id}"])));
         assert_eq!(sessions(&own), None);

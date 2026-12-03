@@ -42,12 +42,13 @@ use crate::pty::FlowConfig;
 use crate::server::State;
 
 fn main() -> Result<()> {
-    // `gako-core notify`, `claude-session` and `codex-notify`: run by an agent's hook, not as the
-    // core (see agents.rs).
+    // `gako-core notify`, `claude-session`, `codex-notify` and `agy-title`: run by an agent's hook
+    // or title command, not as the core (see agents.rs).
     match std::env::args().nth(1).as_deref() {
         Some("notify") => return agents::notify_main(),
         Some("codex-notify") => return agents::codex_notify_main(),
         Some("claude-session") => return agents::claude_session_main(),
+        Some("agy-title") => return agents::agy_title_main(),
         _ => {}
     }
     let generated_token = std::env::var("GAKO_TOKEN").is_err();

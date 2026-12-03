@@ -16,8 +16,9 @@
 """What an agent tells its terminal, from a recording made with GAKO_RECORD_DIR.
 
 Lists, with their times, the signals a terminal could read an agent's state from: title changes
-(OSC 0/1/2), bells, desktop notifications (OSC 9, 99 and 777), prompt marks (OSC 133), progress
-(OSC 9;4) and anything else in an OSC, next to what was typed (Enter, Escape, Ctrl+C).
+(OSC 0/1/2), bells, desktop notifications (OSC 9, 99 and 777), program status (OSC 7501), prompt
+marks (OSC 133), progress (OSC 9;4) and anything else in an OSC, next to what was typed (Enter,
+Escape, Ctrl+C).
 
     python3 bench/measure/agent_signals.py rec/1791320000-1-claude.jsonl [...]
 """
@@ -29,8 +30,9 @@ import sys
 OSC = re.compile(r"\x1b\](\d+)(?:;([^\x07\x1b]*))?(?:\x07|\x1b\\)")
 
 KIND = {"0": "title", "1": "icon title", "2": "title", "9": "notify (OSC 9)", "99": "notify (OSC 99)",
-        "777": "notify (OSC 777)", "133": "prompt mark", "7": "cwd", "8": "link", "1337": "iTerm2",
-        "10": "fg colour query", "11": "bg colour query", "4": "palette", "52": "clipboard"}
+        "777": "notify (OSC 777)", "7501": "status (OSC 7501)", "133": "prompt mark", "7": "cwd",
+        "8": "link", "1337": "iTerm2", "10": "fg colour query", "11": "bg colour query",
+        "4": "palette", "52": "clipboard"}
 
 
 def describe_input(text: str) -> str | None:
