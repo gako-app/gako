@@ -6,6 +6,23 @@ All notable changes to Gako are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-03
+
+Support for Google Antigravity (`agy`), and native program status reporting over OSC 7501.
+
+### Added
+
+- Support for Google Antigravity (`agy`) among the default agents: offered in the `+` menu when
+  found on the `PATH`, with its conversation title shown in the agent bar and its conversation
+  resumed (`--conversation <id>`) when Gako reopens the terminal or restarts it. Gako learns the
+  conversation's ID (and follows `/resume` and `/new`) through a session-only `title` command
+  (`--settings`), chaining any `title` command of your own from
+  `~/.gemini/antigravity-cli/settings.json`. See docs/terminals.md.
+- Support for the Program Status Protocol (OSC 7501): Gako answers the `7501;?` query and reads
+  `working`, `blocked` (with its message, for approvals, questions and sign-in), `done`, `idle`,
+  `error` and `clear` directly from the terminal. Antigravity uses this natively on macOS, Windows
+  and Linux, with no hooks needed.
+
 ## [0.28.0] — 2026-11-27
 
 Worktrees, wherever they are, listed under their main repository.
@@ -402,7 +419,8 @@ The first public release. Gako is used every day on macOS; Windows and Linux hav
   a terminal doesn't end the programs its program started.
 - Agents' conversations aren't resumed when Gako reopens their terminals.
 
-[Unreleased]: https://github.com/gako-app/gako/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/gako-app/gako/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/gako-app/gako/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/gako-app/gako/compare/v0.27.2...v0.28.0
 [0.27.2]: https://github.com/gako-app/gako/compare/v0.27.1...v0.27.2
 [0.27.1]: https://github.com/gako-app/gako/compare/v0.27.0...v0.27.1
