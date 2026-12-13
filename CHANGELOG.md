@@ -6,6 +6,10 @@ All notable changes to Gako are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.29.1] — 2026-12-13
+
+Compact folders in the Files view.
+
 ### Added
 
 - Compact folders in the Files view, as in VS Code: a folder that holds only one folder shares its
@@ -425,7 +429,8 @@ The first public release. Gako is used every day on macOS; Windows and Linux hav
   a terminal doesn't end the programs its program started.
 - Agents' conversations aren't resumed when Gako reopens their terminals.
 
-[Unreleased]: https://github.com/gako-app/gako/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/gako-app/gako/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/gako-app/gako/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/gako-app/gako/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/gako-app/gako/compare/v0.27.2...v0.28.0
 [0.27.2]: https://github.com/gako-app/gako/compare/v0.27.1...v0.27.2
