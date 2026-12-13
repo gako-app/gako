@@ -6,6 +6,12 @@ All notable changes to Gako are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Compact folders in the Files view, as in VS Code: a folder that holds only one folder shares its
+  row with it (`a / b / c`), and the row opens the last of them. Each name keeps its own context
+  menu. On by default; the `compactFolders` setting turns it off. See docs/navigation.md.
+
 ## [0.29.0] — 2026-12-03
 
 Support for Google Antigravity (`agy`), and native program status reporting over OSC 7501.

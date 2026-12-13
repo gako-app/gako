@@ -111,6 +111,8 @@ export const SECTIONS: Section[] = [
         help: "Draw the font's ligatures, such as => and != as one sign, if it has any." },
       { key: 'blame', title: 'Blame', type: 'bool',
         help: 'Show in the status bar who last changed the line under the cursor, and when.' },
+      { key: 'compactFolders', title: 'Compact folders', type: 'bool',
+        help: 'In the Files view, show a folder that holds only one folder on one row with it, as a / b / c.' },
     ],
   },
   {

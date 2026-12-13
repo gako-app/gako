@@ -75,6 +75,8 @@ pub struct Settings {
     pub file_font_ligatures: bool,
     /// Show in the status bar who last changed the line under the cursor, in files and diffs.
     pub blame: bool,
+    /// In the Files view, show a folder that holds only one folder on one row with it.
+    pub compact_folders: bool,
     /// How dates are written: `system` (the system's regional format), `iso` (2026-11-07),
     /// `day-month-year` (07/11/2026) or `month-day-year` (11/07/2026).
     pub date_format: String,
@@ -171,6 +173,7 @@ impl Default for Settings {
             file_font_family: "Menlo, Consolas, 'DejaVu Sans Mono', monospace".into(),
             file_font_ligatures: false,
             blame: true,
+            compact_folders: true,
             date_format: "system".into(),
             time_format: "system".into(),
             editor: None,

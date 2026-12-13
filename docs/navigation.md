@@ -13,6 +13,13 @@ The Files view shows the base folder as a tree, loaded folder by folder as you e
   `.gitignore` excludes are dimmed rather than hidden (build output and logs are often what you want
   to look at), and `.git` folders aren't shown.
 - A folder lists its first 5,000 entries, with a note when there are more.
+- **Compact folders:** a folder that holds only one folder, and nothing else, shares its row with
+  it, as `a / b / c`, down to the first folder that holds more (or nothing). The row opens that
+  last folder, underlined, so its contents are listed right under it. Each name on the row has its own tooltip
+  and context menu: the history of `a` or of `c`. A chain stops before a repository of its own and
+  before a folder `.gitignore` treats differently, so the row's icon and dimming hold for all of it.
+  To find chains, listing a folder also looks into each of its folders, one more read per folder.
+  The `compactFolders` setting turns this off (see [settings.md](settings.md)).
 - Expanded folders reload by themselves when their contents change, from the same file watching
   that keeps the Git view current.
 - ↑ and ↓ move, → opens a folder and ← closes it, Enter opens a file.

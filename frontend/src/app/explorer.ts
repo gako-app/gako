@@ -15,7 +15,8 @@
 // The Files view: the base folder as a tree, loaded folder by folder, with Git state on files and
 // ignored entries dimmed. Expanded folders reload when the core reports changes in them. Any entry
 // opens in the user's editor from its hover button or its context menu; a changed file's diff opens
-// from its hover button too.
+// from its hover button too. With compact folders, a folder that holds only one folder shares its
+// row, as `a / b / c`, and the row opens the last of them.
 
 import type { Transport } from '../transport';
 import { h } from './dom';
@@ -31,6 +32,8 @@ interface Entry {
   kind: 'dir' | 'file' | 'symlink';
   ignored: boolean;
   repo: boolean;
+  /** The folders this one's row also shows, outermost first (compact folders). */
+  chain?: { name: string; path: string }[];
 }
 
 interface Listing {
@@ -39,8 +42,11 @@ interface Listing {
 }
 
 interface Row {
+  /** What the row opens: with a chain, its last folder. */
   entry: Entry;
   depth: number;
+  /** The folders a compact row shows, outermost first; just `entry` otherwise. */
+  segments: Entry[];
 }
 
 export class Explorer {
@@ -58,6 +64,10 @@ export class Explorer {
   private sep = '/';
   private repos: Repo[] = [];
   private decorationsStale = true;
+  /** Show single-folder chains on one row (the `compactFolders` setting). */
+  private compact = true;
+  /** The folders in a listed chain → the folder whose listing holds it, reloaded when one changes. */
+  private chainOwner = new Map<string, string>();
 
   constructor(
     private t: Transport,
@@ -73,7 +83,12 @@ export class Explorer {
   ) {
     t.onEvent((ev) => {
       if (ev.t !== 'filesChanged') return;
-      const stale = (ev.dirs as string[]).filter((d) => this.listings.has(d));
+      const stale = new Set<string>();
+      for (const d of ev.dirs as string[]) {
+        if (this.listings.has(d)) stale.add(d);
+        const owner = this.chainOwner.get(d);
+        if (owner !== undefined && this.listings.has(owner)) stale.add(owner);
+      }
       for (const d of stale) this.load(d);
     });
   }
@@ -83,10 +98,19 @@ export class Explorer {
     this.base = base;
     this.sep = base.includes('\\') && !base.includes('/') ? '\\' : '/';
     this.listings.clear();
+    this.chainOwner.clear();
     this.expanded = new Set([base]);
     // Folders are marked up to the base folder (decorate).
     this.decorationsStale = true;
     this.load(base);
+  }
+
+  /** Turns compact folders on or off: the folders listed are listed again. */
+  setCompact(compact: boolean): void {
+    if (compact === this.compact) return;
+    this.compact = compact;
+    this.chainOwner.clear();
+    for (const dir of [...this.listings.keys()]) this.load(dir);
   }
 
   /** New statuses: decorations are recomputed when the tree is next drawn, not on every update. */
@@ -123,8 +147,17 @@ export class Explorer {
   private async load(dir: string): Promise<void> {
     if (this.loading.has(dir)) return;
     this.loading.add(dir);
+    const base = this.base;
     try {
-      this.listings.set(dir, await this.t.request<Listing>('filesList', { path: dir }));
+      const listing = await this.t.request<Listing>('filesList', { path: dir, compact: this.compact });
+      // Another folder was opened meanwhile: this one's listing is no longer wanted.
+      if (base !== this.base) return;
+      this.listings.set(dir, listing);
+      for (const e of listing.entries) {
+        if (!e.chain?.length) continue;
+        this.chainOwner.set(e.path, dir);
+        for (const c of e.chain) this.chainOwner.set(c.path, dir);
+      }
     } catch (e) {
       // A folder that went away just drops out of the tree.
       this.listings.delete(dir);
@@ -136,10 +169,13 @@ export class Explorer {
     this.render();
   }
 
-  private toggle(entry: Entry): void {
-    if (this.expanded.has(entry.path)) this.expanded.delete(entry.path);
+  /** Opens or closes a row's folder. A compact row opens or closes every folder it shows, so the tree
+   * stays as it was when compact folders are turned off. */
+  private toggle(row: Row): void {
+    const entry = row.entry;
+    if (this.expanded.has(entry.path)) for (const s of row.segments) this.expanded.delete(s.path);
     else {
-      this.expanded.add(entry.path);
+      for (const s of row.segments) this.expanded.add(s.path);
       if (!this.listings.has(entry.path)) this.load(entry.path);
     }
     this.render();
@@ -147,16 +183,18 @@ export class Explorer {
 
   private activate(row: Row): void {
     this.selected = row.entry.path;
-    if (row.entry.kind === 'dir') this.toggle(row.entry);
+    if (row.entry.kind === 'dir') this.toggle(row);
     else {
       this.openFile(row.entry.path);
       this.render();
     }
   }
 
-  private contextMenu(e: MouseEvent, entry: Entry): void {
+  /** The menu for `entry`, on the row that opens `rowPath` (a compact row's names have one each). */
+  private contextMenu(e: MouseEvent, entry: Entry, rowPath = entry.path): void {
     e.preventDefault();
-    this.selected = entry.path;
+    e.stopPropagation();
+    this.selected = rowPath;
     this.render();
     const spot = { path: entry.path };
     const editors: MenuItem[] = this.editors.items(spot);
@@ -189,10 +227,10 @@ export class Explorer {
       case 'ArrowDown': go(i + 1); return true;
       case 'ArrowUp': go(i - 1); return true;
       case 'ArrowRight':
-        if (row?.entry.kind === 'dir' && !this.expanded.has(row.entry.path)) this.toggle(row.entry);
+        if (row?.entry.kind === 'dir' && !this.expanded.has(row.entry.path)) this.toggle(row);
         return true;
       case 'ArrowLeft':
-        if (row?.entry.kind === 'dir' && this.expanded.has(row.entry.path)) this.toggle(row.entry);
+        if (row?.entry.kind === 'dir' && this.expanded.has(row.entry.path)) this.toggle(row);
         else if (row) go(this.rows.findLastIndex((r, j) => j < i && r.depth < row.depth));
         return true;
       case 'Enter':
@@ -211,11 +249,18 @@ export class Explorer {
     const walk = (dir: string, depth: number) => {
       const listing = this.listings.get(dir);
       if (!listing) {
+        // An open folder not listed yet: one a compact row opened, shown on its own row now that
+        // its chain split or compact folders were turned off.
+        this.load(dir);
         out.push(h('div', { class: 'tree-row dim', style: `padding-left:${12 + depth * 12}px` }, 'Loading…'));
         return;
       }
-      for (const entry of listing.entries) {
-        const row: Row = { entry, depth };
+      for (const head of listing.entries) {
+        // A chain's folders share the head's kind, dimming and (not being a) repo, apart from the
+        // head's own repo icon.
+        const segments = [head, ...(head.chain ?? []).map((c): Entry => ({ ...c, kind: 'dir', ignored: head.ignored, repo: false }))];
+        const entry = segments[segments.length - 1];
+        const row: Row = { entry, depth, segments };
         this.rows.push(row);
         const isDir = entry.kind === 'dir';
         const open = isDir && this.expanded.has(entry.path);
@@ -223,17 +268,25 @@ export class Explorer {
         const diff = letter && !isDir ? this.diffOf(entry.path) : null;
         out.push(h('div', {
           // A nested repo the base repo ignores is still a repo of its own: not dimmed.
-          class: `tree-row ${entry.ignored && !entry.repo ? 'ignored' : ''} ${letter ? `st-${letter}` : ''} ${this.dirty.has(entry.path) ? 'dirty' : ''} ${entry.path === this.selected ? 'selected' : ''}`,
+          class: `tree-row ${entry.ignored && !head.repo ? 'ignored' : ''} ${letter ? `st-${letter}` : ''} ${this.dirty.has(entry.path) ? 'dirty' : ''} ${entry.path === this.selected ? 'selected' : ''}`,
           style: `padding-left:${8 + depth * 12}px`,
           // A repository's own folder icon marks it; the tooltip says so in words.
-          'data-tip': entry.repo ? `${entry.path}\nRepository` : entry.path,
+          'data-tip': head.repo ? `${head.path}\nRepository` : entry.path,
           onclick: () => this.activate(row),
           ondblclick: () => { if (entry.kind !== 'dir') this.openFile(entry.path, true); },
           oncontextmenu: (e: MouseEvent) => this.contextMenu(e, entry),
         },
         h('span', { class: 'twist' }, isDir ? chevron(open) : null),
-        isDir ? folderIcon(open, !!entry.repo) : fileIcon(entry.name),
-        h('span', { class: 'fname' }, entry.name),
+        isDir ? folderIcon(open, !!head.repo) : fileIcon(entry.name),
+        segments.length === 1 ? h('span', { class: 'fname' }, entry.name) : h('span', { class: 'fname compact' },
+          ...segments.flatMap((s, i) => [
+            i ? h('span', { class: 'compact-sep' }, '/') : null,
+            h('span', {
+              class: 'compact-seg',
+              'data-tip': i === 0 && head.repo ? `${s.path}\nRepository` : s.path,
+              oncontextmenu: (e: MouseEvent) => this.contextMenu(e, s, entry.path),
+            }, s.name),
+          ])),
         entry.kind === 'symlink' ? h('span', { class: 'dim' }, ' ↗') : null,
         // Pinned to the row's right edge, over the end of a long name, so they're in reach however
         // deep or long the entry is.

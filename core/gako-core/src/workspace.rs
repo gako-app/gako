@@ -680,7 +680,7 @@ impl Workspace {
             let _only_one = ws.indexing.lock().unwrap();
             let mut keep = std::collections::HashSet::new();
             for d in &dirs {
-                if let Ok(listing) = crate::files::list(d) {
+                if let Ok(listing) = crate::files::list(d, false) {
                     keep.extend(
                         listing
                             .entries

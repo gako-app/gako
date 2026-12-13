@@ -44,6 +44,18 @@ pub struct Entry {
     pub ignored: bool,
     /// A folder that is a repo of its own.
     pub repo: bool,
+    /// With compact folders: the folders below this one while each holds a single folder and
+    /// nothing else, outermost first. The tree shows them on this folder's row, which opens the
+    /// last of them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<Link>,
+}
+
+/// A folder in an entry's chain.
+#[derive(Debug, Serialize)]
+pub struct Link {
+    pub name: String,
+    pub path: PathBuf,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,11 +117,9 @@ pub fn inside(roots: &[PathBuf], path: &Path) -> Result<PathBuf> {
     }
 }
 
-/// A folder's entries: folders first, then files, by name. Ignored entries are marked, not dropped;
-/// `.git` is left out. Symlinks aren't followed.
-pub fn list(dir: &Path) -> Result<Listing> {
-    // What the ignore rules keep: everything one level down that isn't ignored.
-    let kept: HashSet<PathBuf> = ignore::WalkBuilder::new(dir)
+/// What the ignore rules keep one level down in `dir`.
+fn kept(dir: &Path) -> HashSet<PathBuf> {
+    ignore::WalkBuilder::new(dir)
         .max_depth(Some(1))
         .hidden(false)
         .parents(true)
@@ -123,7 +133,57 @@ pub fn list(dir: &Path) -> Result<Listing> {
         .flatten()
         .filter(|e| e.depth() == 1)
         .map(|e| e.into_path())
-        .collect();
+        .collect()
+}
+
+/// The folder `dir` holds if that's all it holds (`.git` aside, as in a listing).
+fn only_folder(dir: &Path) -> Option<PathBuf> {
+    let mut only = None;
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        if e.file_name() == ".git" {
+            continue;
+        }
+        if only.is_some() || !e.file_type().ok()?.is_dir() {
+            return None;
+        }
+        only = Some(e.path());
+    }
+    only
+}
+
+/// The folders below `entry` that the tree shows on its row (see `Entry::chain`). A chain stops
+/// before a repo of its own and before a folder ignored differently, so the row's icon and dimming
+/// hold for all of it.
+fn chain(entry: &Entry) -> Vec<Link> {
+    // Deep enough for any real layout; a bound in case of a pathological one.
+    const MAX: usize = 64;
+    let mut links = Vec::new();
+    let mut dir = entry.path.clone();
+    while links.len() < MAX {
+        let Some(next) = only_folder(&dir) else { break };
+        if next.join(".git").exists() {
+            break;
+        }
+        // Inside an ignored folder everything is ignored: no need to ask the rules.
+        if !entry.ignored && !kept(&dir).contains(&next) {
+            break;
+        }
+        links.push(Link {
+            name: next
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: next.clone(),
+        });
+        dir = next;
+    }
+    links
+}
+
+/// A folder's entries: folders first, then files, by name. Ignored entries are marked, not dropped;
+/// `.git` is left out. Symlinks aren't followed. With `compact`, each folder carries its chain.
+pub fn list(dir: &Path, compact: bool) -> Result<Listing> {
+    let kept = kept(dir);
     let mut entries: Vec<Entry> = Vec::new();
     for e in std::fs::read_dir(dir)?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -146,6 +206,7 @@ pub fn list(dir: &Path) -> Result<Listing> {
             path,
             kind,
             repo,
+            chain: Vec::new(),
         });
     }
     entries.sort_by(|a, b| {
@@ -155,6 +216,11 @@ pub fn list(dir: &Path) -> Result<Listing> {
     });
     let omitted = entries.len().saturating_sub(MAX_ENTRIES);
     entries.truncate(MAX_ENTRIES);
+    if compact {
+        for e in entries.iter_mut().filter(|e| e.kind == Kind::Dir) {
+            e.chain = chain(e);
+        }
+    }
     Ok(Listing { entries, omitted })
 }
 
@@ -211,7 +277,7 @@ mod tests {
         std::fs::write(d.join("app.log"), "x").unwrap();
         std::fs::write(d.join("Main.rs"), "x").unwrap();
         std::fs::write(d.join(".editorconfig"), "x").unwrap();
-        let l = list(&d).unwrap();
+        let l = list(&d, false).unwrap();
         let names: Vec<(&str, bool, bool)> = l
             .entries
             .iter()
@@ -228,6 +294,58 @@ mod tests {
                 ("app.log", true, false),
                 ("Main.rs", false, false),
             ]
+        );
+    }
+
+    #[test]
+    fn compact_folders_follow_single_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let d = crate::files::canonical(&t.path()).unwrap();
+        git(&d, &["init", "-q"]);
+        std::fs::write(d.join(".gitignore"), "out/\n").unwrap();
+        // a/b/c holds a file: a's row is a/b/c.
+        std::fs::create_dir_all(d.join("a/b/c")).unwrap();
+        std::fs::write(d.join("a/b/c/f"), "x").unwrap();
+        // p holds a folder and a file: no chain.
+        std::fs::create_dir_all(d.join("p/q")).unwrap();
+        std::fs::write(d.join("p/f"), "x").unwrap();
+        // r's single folder is a repo: the chain stops before it.
+        std::fs::create_dir_all(d.join("r/s/.git")).unwrap();
+        // x's single folder is ignored and x isn't: the chain stops before it.
+        std::fs::create_dir_all(d.join("x/out/y")).unwrap();
+        // An empty folder at the end belongs to the chain.
+        std::fs::create_dir_all(d.join("e/f")).unwrap();
+        let l = list(&d, true).unwrap();
+        let chains: Vec<(&str, Vec<&str>)> = l
+            .entries
+            .iter()
+            .filter(|e| e.kind == Kind::Dir)
+            .map(|e| {
+                (
+                    e.name.as_str(),
+                    e.chain.iter().map(|c| c.name.as_str()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            chains,
+            vec![
+                ("a", vec!["b", "c"]),
+                ("e", vec!["f"]),
+                ("p", vec![]),
+                ("r", vec![]),
+                ("x", vec![]),
+            ]
+        );
+        let a = &l.entries[0];
+        assert_eq!(a.chain[1].path, d.join("a/b/c"));
+        // Off, nothing is looked into.
+        assert!(
+            list(&d, false)
+                .unwrap()
+                .entries
+                .iter()
+                .all(|e| e.chain.is_empty())
         );
     }
 

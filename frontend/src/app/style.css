@@ -426,6 +426,11 @@ body.waiting, body.waiting * { cursor: progress !important; }
 .tree-row { display: flex; align-items: center; gap: 5px; height: 24px; margin: 0 6px; padding-right: 8px; border-radius: var(--radius); cursor: pointer; white-space: nowrap; }
 .tree-row:hover { background: var(--hover); }
 .tree-row.selected { background: var(--select); }
+.tree-row .fname.compact { display: inline-flex; gap: 3px; }
+.compact-sep { color: var(--faint); }
+/* The folder the row opens, as VS Code marks it; the others underline on hover, having menus of
+   their own. */
+.tree-row .compact-seg:last-child, .tree-row .compact-seg:hover { text-decoration: underline; text-underline-offset: 2px; }
 .sidebar-list:focus .tree-row.selected { background: var(--select-focus); outline: 1px solid var(--accent); outline-offset: -1px; }
 .tree-row .twist { display: inline-flex; align-items: center; justify-content: center; width: 16px; color: var(--dim); flex: none; }
 .tree-row .fname { overflow: hidden; text-overflow: ellipsis; }

@@ -692,7 +692,9 @@ async fn file_request(
         tokio::task::spawn_blocking(move || crate::files::inside(&ws2.readable(), &path)).await??;
     match method {
         "filesList" => {
-            let listing = tokio::task::spawn_blocking(move || crate::files::list(&path)).await??;
+            let compact = params["compact"].as_bool().unwrap_or(false);
+            let listing =
+                tokio::task::spawn_blocking(move || crate::files::list(&path, compact)).await??;
             Ok(serde_json::to_value(listing)?)
         }
         "fileRead" => {

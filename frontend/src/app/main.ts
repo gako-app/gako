@@ -381,6 +381,8 @@ class App {
       try { localStorage.setItem(LAST_BASE, opened.base); } catch { /* storage unavailable */ }
       document.title = `${basename(opened.base)} — Gako`;
       this.sidebar.baseName = basename(opened.base);
+      // Before the base folder is listed, so it's listed once.
+      this.explorer.setCompact(opened.settings.compactFolders !== false);
       this.explorer.setBase(opened.base);
       this.search.base = opened.base;
       this.viewer.configure(opened.settings);
@@ -799,9 +801,11 @@ class App {
     this.blame?.at(at?.source ?? null, at?.line ?? null);
   }
 
-  /** The settings that change how things are shown, not what: dates, and whether the blame shows. */
+  /** The settings that change how things are shown, not what: dates, whether the blame shows, and
+   * compact folders. */
   private applyDisplay(settings: Settings): void {
     configureDates(settings);
+    this.explorer?.setCompact(settings.compactFolders !== false);
     if (this.blame) this.blame.enabled = settings.blame !== false;
     if (this.sidebar && this.sidebar.cleanWorktrees !== (settings.cleanWorktrees !== false)) {
       this.sidebar.cleanWorktrees = settings.cleanWorktrees !== false;

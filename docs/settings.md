@@ -25,7 +25,7 @@ Gako watches the file, so a change applies as soon as you save it:
 
 - **At once:** the fonts, in the files, diffs and terminals already open; `terminalCopyOnSelect`; the agents offered for
   new terminals; the editor; `agentHooks`, for agents started from then on; `updates`; `blame`;
-  `cleanWorktrees`; `dateFormat` and `timeFormat`, in what's drawn from then on (a commit already shown in the
+  `cleanWorktrees`; `compactFolders`; `dateFormat` and `timeFormat`, in what's drawn from then on (a commit already shown in the
   history keeps its date as it was written until it's shown again).
 - **By opening the folder again**, which Gako does for you, keeping what's open: the repository
   settings (`scanDepth`, `scanIgnore`, `extraFolders`, `maxGitProcesses`, `debounceMs`,
@@ -127,6 +127,7 @@ The font of the file viewer and the diff view, set apart from the terminals'.
 | `fileFontFamily` | `"Menlo, Consolas, 'DejaVu Sans Mono', monospace"` | A CSS font list. |
 | `fileFontLigatures` | `false` | Draw the font's ligatures, such as `=>` and `!=` as one sign. Only fonts made with them have any: Fira Code, JetBrains Mono, Cascadia Code. |
 | `blame` | `true` | Show in the status bar who last changed the line under the cursor, and when, in the viewer and in diffs. `false`: no blame, and no `git blame` run. |
+| `compactFolders` | `true` | In the Files view, show a folder that holds only one folder, and nothing else, on one row with it, as `a / b / c`. See [navigation.md](navigation.md#files). |
 
 ## Dates and times
 
